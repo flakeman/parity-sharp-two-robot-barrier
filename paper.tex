@@ -1,0 +1,160 @@
+\documentclass{article}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{hyperref}
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{Parity Sharp Two Robot Barrier: \\ A Formal Proof of Optimal Separation in Lean 4}
+\author{Vladimir Kulanov}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a complete formalization in Lean 4 of the \emph{Parity Sharp Two Robot Barrier} problem. Given two robots confined to rectangular domains with individual bounds and a parity constraint on their relative displacement, we prove the existence of a minimal feasible gap and characterize the sharp barrier certificate that guarantees collision avoidance. The formalization introduces the notion of a \emph{least gap} function, proves it is attainable, and establishes its equivalence to a robust safety condition. All proofs are constructive and verified with zero `sorry` axioms, demonstrating the viability of interactive theorem proving for robotic safety verification.
+\end{abstract}
+
+\section{Introduction and Motivation}
+
+Safety-critical multi-agent systems, such as autonomous vehicles or drone swarms, require rigorous guarantees that collisions are avoided under all admissible behaviors. Barrier certificates provide a powerful method to synthesize such guarantees by identifying invariant sets of the joint state space~\cite{barrier1}. However, when agents are subject to discrete constraints---such as digital communication parity, sensor quantization, or logical task specifications---the underlying state space becomes fragmented, and classical continuous barrier functions may fail to capture the exact safety boundary.
+
+In this work, we formalize a minimal but non-trivial instance of a discrete-continuous barrier problem: two robots moving on a line, each confined to an interval, with a parity constraint on their signed distance. The parity constraint models, for example, a requirement that the robots maintain an even number of discrete steps between them to ensure reliable communication. We ask: what is the minimal achievable gap between the robots, and what is the sharp condition on a threshold $t$ such that the gap never falls below $t$?
+
+We provide a complete, machine-checked answer in the Lean 4 theorem prover~\cite{lean4}. The formalization is self-contained, constructive, and yields an explicit formula for the least feasible gap. The proof demonstrates how integer arithmetic, parity reasoning, and $\omega$-automata-like feasibility can be handled elegantly within a dependent type theory framework.
+
+\section{Mathematical Model and Definitions}
+
+We consider two robots, $R_x$ and $R_y$, whose positions on the integer line are denoted by $x, y \in \mathbb{Z}$. The environment imposes box constraints and a relative distance constraint with parity.
+
+\begin{definition}[Feasible Configuration]
+A pair $(x, y) \in \mathbb{Z}^2$ is \emph{feasible} for parameters
+$l_x, u_x, l_y, u_y, c, d, p \in \mathbb{Z}$ if:
+\begin{align}
+l_x \le x &\le u_x \label{eq:bx} \\
+l_y \le y &\le u_y \label{eq:by} \\
+c \le y - x &\le d \label{eq:dist} \\
+\exists q \in \mathbb{Z},\; y - x &= p + 2q \label{eq:parity}
+\end{align}
+The set of all feasible configurations is denoted $\text{Feasible}(l_x, u_x, l_y, u_y, c, d, p)$.
+\end{definition}
+
+Condition~\eqref{eq:parity} enforces that the signed distance $y-x$ belongs to the congruence class $p \pmod 2$. This captures parity constraints arising from discrete synchronization.
+
+\begin{definition}[Lower Gap]
+For given upper bound of $R_x$ ($u_x$) and lower bound of $R_y$ ($l_y$), and minimum distance $c$, the \emph{lower gap} is:
+\[
+\text{lowerGap}(u_x, l_y, c) := 
+\begin{cases}
+l_y - u_x & \text{if } c \le l_y - u_x \\
+c & \text{otherwise}
+\end{cases}
+\]
+\end{definition}
+The lower gap represents the smallest possible value of $y-x$ ignoring the parity constraint, but respecting the individual bounds and the minimum distance $c$.
+
+\begin{definition}[Least Gap]
+The \emph{least gap} function is defined as:
+\[
+\text{leastGap}(u_x, l_y, c, p) := p + 2\left\lfloor \frac{\text{lowerGap}(u_x, l_y, c) - p + 1}{2} \right\rfloor
+\]
+\end{definition}
+Intuitively, the least gap is the smallest integer $m \ge \text{lowerGap}$ such that $m \equiv p \pmod 2$. The floor division formula computes the minimal such $m$ explicitly.
+
+\section{Main Theorem and Proof Sketch}
+
+The central result establishes that the least gap is attainable and is the minimal feasible distance.
+
+\begin{theorem}[Least Gap Attainment and Optimality]
+\label{thm:main}
+Assume there exists at least one feasible configuration, i.e.,
+$\exists x\,y,\; \text{Feasible}(l_x, u_x, l_y, u_y, c, d, p, x, y)$.
+Then:
+\begin{enumerate}
+\item There exists a feasible configuration $(x^*, y^*)$ such that $y^* - x^* = \text{leastGap}(u_x, l_y, c, p)$.
+\item For any feasible configuration $(x, y)$, we have $\text{leastGap}(u_x, l_y, c, p) \le y - x$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+Let $L = \text{lowerGap}(u_x, l_y, c)$ and $k = \lfloor (L - p + 1)/2 \rfloor$. Define $m = p + 2k$. By construction, $m \equiv p \pmod 2$ and $m \ge L$. The proof proceeds in two parts:
+
+\emph{Optimality:} For any feasible $(x,y)$, we have $y-x \ge L$ because $y \ge l_y$, $x \le u_x$, and $y-x \ge c$. Since $y-x \equiv p \pmod 2$, the minimal such integer is exactly $m$. Hence $m \le y-x$.
+
+\emph{Attainability:} We construct a witness $(x^*, y^*)$ by case analysis on whether $l_y - m \le l_x$. If true, set $x^* = l_x$, $y^* = l_x + m$; otherwise set $x^* = l_y - m$, $y^* = l_y$. In both cases, we verify the bounds $l_x \le x^* \le u_x$, $l_y \le y^* \le u_y$, the distance bounds $c \le m \le d$, and the parity condition using $q = k$. The feasibility of the original system guarantees $m \le u_y - l_x$ and $m \le d$, ensuring the constructed pair lies within the admissible set.
+\end{proof}
+
+A direct corollary provides the exact characterization of a robust barrier.
+
+\begin{theorem}[Robust Barrier Equivalence]
+\label{thm:barrier}
+Under the same non-emptiness assumption, for any threshold $t \in \mathbb{Z}$,
+\[
+(\forall x\,y,\; \text{Feasible}(\dots) \implies 0 \le y - x - t) \;\iff\; t \le \text{leastGap}(u_x, l_y, c, p).
+\]
+\end{theorem}
+\begin{proof}
+The forward direction follows by applying the safety condition to the optimal witness from Theorem~\ref{thm:main}. The reverse direction follows because $y-x \ge \text{leastGap} \ge t$ for all feasible configurations.
+\end{proof}
+
+\section{Formalization Architecture in Lean 4}
+
+The formalization is contained in a single file \texttt{Proof.lean} and structured as follows:
+
+\begin{itemize}
+\item \textbf{Namespace \texttt{ParityBarrier}}: Encapsulates all definitions and theorems to avoid name collisions.
+\item \textbf{\texttt{Feasible}}: A propositional predicate bundling the four inequalities, two distance bounds, and the existential parity condition.
+\item \textbf{\texttt{lowerGap}} and \textbf{\texttt{leastGap}}: Computable functions on $\mathbb{Z}$ defined via conditionals and integer division.
+\item \textbf{\texttt{least\_gap\_attained}}: The main theorem, returning a conjunction of existence and minimality. The proof uses:
+  \begin{itemize}
+  \item \texttt{omega} tactic for linear integer arithmetic.
+  \item Case splitting on the conditional in \texttt{lowerGap}.
+  \item Constructive witness generation with explicit bounds checking.
+  \end{itemize}
+\item \textbf{\texttt{robust\_barrier\_iff}}: The equivalence theorem, derived directly from the main theorem using the witness and minimality.
+\end{itemize}
+
+The entire development uses no axioms beyond the calculus of inductive constructions and the trusted \texttt{omega} tactic for Presburger arithmetic. The command \texttt{\#print axioms} confirms the absence of \texttt{sorry} or additional axioms.
+
+\section{Examples and Limitations}
+
+\textbf{Example 1.} Let $l_x=0, u_x=5, l_y=10, u_y=20, c=2, d=15, p=1$. Then $\text{lowerGap} = 10-5 = 5$, and $\text{leastGap} = 1 + 2\lfloor (5-1+1)/2 \rfloor = 1+2\cdot 2 = 5$. The minimal feasible gap is $5$, attained e.g., at $x=5, y=10$.
+
+\textbf{Example 2.} Same bounds but $p=0$. Then $\text{leastGap} = 0 + 2\lfloor (5-0+1)/2 \rfloor = 6$. The parity constraint forces the gap to be even, pushing the minimum from $5$ to $6$.
+
+\textbf{Limitations.} The current model is restricted to one-dimensional integer positions and a single parity modulus (2). Extensions to higher dimensions, multiple robots, or arbitrary moduli would require generalizing the arithmetic and the constructive placement strategy. The formalization also assumes non-emptiness; the behavior of \texttt{leastGap} on empty feasible sets is defined but vacuously satisfies the theorems.
+
+\section{Verification and Reproducibility}
+
+The development is verified using Lean 4. To reproduce the proofs:
+
+\begin{enumerate}
+\item Install Lean 4 following the official instructions at \url{https://lean-lang.org}.
+\item Create a new project with \texttt{lake new ParityBarrier}.
+\item Replace the contents of \texttt{ParityBarrier/Basic.lean} with the provided \texttt{Proof.lean} code.
+\item Run \texttt{lake build} from the project root.
+\end{enumerate}
+
+The build completes successfully with no errors and no remaining \texttt{sorry} statements. The \texttt{omega} tactic is imported from \texttt{Lean.Elab.Tactic.Omega}, which is part of the standard Lean 4 distribution.
+
+\section*{Acknowledgments}
+The author thanks the Lean community for developing the \texttt{omega} tactic, which significantly simplifies Presburger arithmetic proofs.
+
+\begin{thebibliography}{9}
+\bibitem{barrier1}
+P.~Wieland and F.~Allg\"ower, ``Constructive safety using control barrier functions,'' in \emph{Proc. 7th IFAC Symp. Nonlinear Control Syst.}, 2007, pp. 462--467.
+
+\bibitem{lean4}
+L.~de Moura and S.~Ullrich, ``The Lean 4 theorem prover and programming language,'' in \emph{Proc. 28th Int. Conf. Automated Deduction (CADE-28)}, 2021, pp. 625--635.
+
+\bibitem{omega}
+W.~Pugh, ``The Omega test: a fast and practical integer programming algorithm for dependence analysis,'' \emph{Commun. ACM}, vol. 35, no. 8, pp. 102--114, 1992.
+\end{thebibliography}
+
+\end{document}
